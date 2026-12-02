@@ -55,6 +55,47 @@ class RuntimeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             load_config(None, {'neighbors': -1})
 
+    def test_windows_json_config_and_disabled_exhaustive_search(self):
+        from frame_order.config import load_config
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'config.json'
+            path.write_text(json.dumps({'neighbors':3,'exhaustive_threshold':0}), encoding='utf-8-sig')
+            config = load_config(path)
+            self.assertEqual(config.neighbors, 3)
+            self.assertEqual(config.exhaustive_threshold, 0)
+
+    def test_initialization_does_not_decode_whole_clip(self):
+        from unittest.mock import patch
+        from frame_order.frames import FrameStore
+        from frame_order.config import Config
+        with tempfile.TemporaryDirectory() as directory:
+            cv2.imwrite(str(Path(directory) / 'a.png'), np.zeros((50,50,3), np.uint8))
+            with patch('frame_order.frames.decode', side_effect=AssertionError('eager decode')):
+                store = FrameStore(directory, Config())
+                self.assertEqual(store.names, ['a.png'])
+
+    def test_deadline_during_thumbnail_loading_keeps_complete_order(self):
+        from unittest.mock import patch
+        from frame_order.frames import FrameStore, thumbnail_order, decode
+        from frame_order.config import Config
+        from frame_order.budget import Budget
+        clock = [0.0]
+        decoded = []
+        def slow_decode(path):
+            decoded.append(path)
+            clock[0] += 2
+            return decode(path)
+        with tempfile.TemporaryDirectory() as directory:
+            for index in range(6):
+                cv2.imwrite(str(Path(directory)/f'{index}.png'), np.zeros((20,20,3),np.uint8))
+            config = Config(reserve_seconds=0)
+            budget = Budget(3, clock=lambda: clock[0])
+            with patch('frame_order.frames.decode', side_effect=slow_decode):
+                store = FrameStore(directory, config, budget)
+                result = thumbnail_order(store,budget)
+            self.assertCountEqual(result, range(6))
+            self.assertLess(len(decoded), 6)
+
     def test_one_and_two_frames(self):
         with tempfile.TemporaryDirectory() as directory:
             for count in (1, 2):

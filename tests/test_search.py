@@ -46,3 +46,40 @@ class SearchTests(unittest.TestCase):
         result = reconstruct(store, scorer, Config(), Budget(5), (0, 3, 1, 4, 2, 5))
         self.assertCountEqual(result, range(6))
         self.assertTrue(any(result[i:i+3] in ((0,1,2),(2,1,0)) for i in range(4)))
+
+    def test_deadline_during_scoring_preserves_incumbent(self):
+        from frame_order.search import reconstruct
+        clock = [0.0]
+        class Interrupted(FakeScorer):
+            def score(self, a, b, c):
+                clock[0] += 1.0
+                return super().score(a,b,c)
+        initial = (4,2,1,3,0,5)
+        result = reconstruct(FakeStore(), Interrupted(), Config(), Budget(3, clock=lambda: clock[0]), initial)
+        self.assertEqual(result, initial)
+
+    def test_completed_improvement_survives_later_interruption(self):
+        from frame_order.search import reconstruct
+        class ThreeFrames(FakeStore):
+            names = ['0','1','2']
+        class Interrupted(FakeScorer):
+            calls = 0
+            def score(self, a,b,c):
+                self.calls += 1
+                if self.calls >= 6:
+                    return None
+                return super().score(a,b,c)
+        self.assertIn(reconstruct(ThreeFrames(), Interrupted(), Config(), Budget(10), (0,2,1)), [(0,1,2),(2,1,0)])
+
+    def test_refinement_only_scores_changed_triples(self):
+        from frame_order.search import refine
+        class Counting(FakeScorer):
+            calls = 0
+            def score(self,a,b,c):
+                self.calls += 1
+                return super().score(a,b,c)
+        scorer = Counting()
+        scorer.store = FakeStore()
+        result = refine(tuple(range(30)), scorer, scorer.store, replace(Config(), refinement_passes=1), Budget(20))
+        self.assertEqual(result, tuple(range(30)))
+        self.assertLess(scorer.calls, 8000)

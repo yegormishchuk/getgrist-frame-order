@@ -2,7 +2,6 @@ from dataclasses import dataclass
 from itertools import combinations
 import heapq
 import math
-from time import monotonic
 
 
 def canonical(order):
@@ -70,16 +69,20 @@ def join_fragments(fragments, scorer, store, budget):
                             return None
                         boundary = a[-2:] + b[:2]
                         terms = []
+                        reliable = False
                         for x, y, z in zip(boundary, boundary[1:], boundary[2:]):
                             evidence = scorer.score(x, y, z)
                             if evidence is None:
                                 return None
                             terms.append(contribution(evidence, store.config))
+                            reliable |= evidence.confidence >= store.config.reliable_confidence
                         joined = canonical(a + b)
                         rank = (math.fsum(terms), -store.distance(a[-1], b[0]), tuple(-x for x in joined))
                         if best is None or rank > best[0]:
-                            best = (rank, i, j, joined)
-        _, i, j, joined = best
+                            best = (rank, i, j, joined, reliable)
+        _, i, j, joined, reliable = best
+        if not reliable and hasattr(scorer, 'thumbnail_fallback_joins'):
+            scorer.thumbnail_fallback_joins += 1
         parts = sorted([part for index, part in enumerate(parts) if index not in (i, j)] + [joined])
     return parts[0] if parts else ()
 
@@ -98,7 +101,7 @@ def reconstruct(store, scorer, config, budget, initial_order):
     all_frames = set(incumbent)
     original_deadline = budget.deadline
     # Reserve most of the remaining time for extending the seeds and refinement.
-    now = monotonic()
+    now = budget.clock()
     budget.deadline = min(original_deadline, now + config.reserve_seconds + max(0, original_deadline - now - config.reserve_seconds) * 0.25)
     try:
         seeds = best_seeds(store, scorer, all_frames, config, budget)
@@ -107,8 +110,9 @@ def reconstruct(store, scorer, config, budget, initial_order):
     if not seeds:
         return incumbent
     buckets = {3: [(seed,) for seed in seeds]}
-    search_deadline = monotonic() + max(0, original_deadline - monotonic() - config.reserve_seconds) * 0.8
-    while buckets and budget.can_work(config.reserve_seconds) and monotonic() < search_deadline:
+    now = budget.clock()
+    search_deadline = now + max(0, original_deadline - now - config.reserve_seconds) * 0.8
+    while buckets and budget.can_work(config.reserve_seconds) and budget.clock() < search_deadline:
         size = min(buckets)
         states = buckets.pop(size)
         ranked = {}
@@ -119,15 +123,18 @@ def reconstruct(store, scorer, config, budget, initial_order):
             value = evaluate_order(joined, scorer, budget)
             if value is None:
                 return incumbent
+            if size == len(all_frames) and (value.rank, tuple(-x for x in joined)) > (objective.rank, tuple(-x for x in canonical(incumbent))):
+                incumbent, objective = joined, value
             # Keep fragment structure in the identity because only the active fragment grows.
             identity = (tuple(sorted(canonical(part) for part in fragments[:-1])), canonical(fragments[-1]))
             ranked[identity] = (value.rank, fragments, joined)
         selected = sorted(ranked.values(), key=lambda item: (item[0], tuple(-x for x in item[2])), reverse=True)[:config.beam_width]
         for _, fragments, joined in selected:
+            retained = getattr(scorer, 'retained_triples', None)
+            if retained is not None and len(retained) < config.memory_mib * 128:
+                for fragment in fragments:
+                    retained.update(canonical(triple) for triple in zip(fragment, fragment[1:], fragment[2:]))
             if size == len(all_frames):
-                value = evaluate_order(joined, scorer, budget)
-                if value is not None and (value.rank, tuple(-x for x in joined)) > (objective.rank, tuple(-x for x in canonical(incumbent))):
-                    incumbent, objective = joined, value
                 continue
             used = {item for fragment in fragments for item in fragment}
             unused = all_frames - used
@@ -167,6 +174,15 @@ def refine(order, scorer, store, config, budget):
     objective = evaluate_order(incumbent, scorer, budget)
     if objective is None:
         return tuple(order)
+    motion_terms = {}
+    for triple in zip(incumbent, incumbent[1:], incumbent[2:]):
+        evidence = scorer.score(*triple)
+        if evidence is None:
+            return incumbent
+        motion_terms[canonical(triple)] = contribution(evidence, scorer.config)
+    appearance_terms = {}
+    if hasattr(scorer, 'store'):
+        appearance_terms = {tuple(sorted((a,b))): -store.distance(a,b) for a,b in zip(incumbent,incumbent[1:])}
     for _ in range(config.refinement_passes):
         improved = False
         for start in range(len(incumbent)):
@@ -177,14 +193,33 @@ def refine(order, scorer, store, config, budget):
                 candidates = (
                     incumbent[:start] + incumbent[start:end + 1][::-1] + incumbent[end + 1:],
                     without[:end] + (incumbent[start],) + without[end:],
-                    (incumbent[end],) + incumbent[:end] + incumbent[end + 1:] if start == 0 else incumbent[:start] + (incumbent[end],) + incumbent[start:end] + incumbent[end + 1:],
+                    incumbent[:start] + (incumbent[end],) + incumbent[start:end] + incumbent[end + 1:],
                 )
                 for candidate in candidates:
-                    value = evaluate_order(candidate, scorer, budget)
-                    if value is None:
+                    if not budget.can_work(config.reserve_seconds):
                         return incumbent
+                    triple_keys = {canonical(triple) for triple in zip(candidate,candidate[1:],candidate[2:])}
+                    candidate_terms = {key:value for key,value in motion_terms.items() if key in triple_keys}
+                    for triple in sorted(triple_keys - motion_terms.keys()):
+                        evidence = scorer.score(*triple)
+                        if evidence is None:
+                            return incumbent
+                        candidate_terms[triple] = contribution(evidence, scorer.config)
+                    candidate_appearance = {}
+                    if hasattr(scorer, 'store'):
+                        edges = {tuple(sorted((a,b))) for a,b in zip(candidate,candidate[1:])}
+                        candidate_appearance = {key:value for key,value in appearance_terms.items() if key in edges}
+                        for a,b in sorted(edges - appearance_terms.keys()):
+                            candidate_appearance[(a,b)] = -store.distance(a,b)
+                    value = Objective(math.fsum(candidate_terms.values()), math.fsum(candidate_appearance.values()), len(candidate_terms))
                     if value.rank > objective.rank:
-                        incumbent, objective = canonical(candidate), value
+                        verified = evaluate_order(candidate, scorer, budget)
+                        if verified is None:
+                            return incumbent
+                        if verified.rank <= objective.rank:
+                            continue
+                        incumbent, objective = canonical(candidate), verified
+                        motion_terms, appearance_terms = candidate_terms, candidate_appearance
                         improved = True
         if not improved:
             break

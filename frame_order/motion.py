@@ -17,14 +17,16 @@ class MotionEvidence:
 
 
 class MotionScorer:
-    def __init__(self, store, config, budget):
+    def __init__(self, store, config, budget, trace=False):
         self.store, self.config, self.budget = store, config, budget
         self.pairs = OrderedDict()
         self.triples = OrderedDict()
         self.pair_bytes = 0
-        self.cache_limit = config.memory_mib * 1024**2 // 4
-        self.triple_limit = max(1, config.memory_mib * 1024**2 // 2048)
+        self.cache_limit = config.memory_mib * 1024**2 // 8
+        self.triple_limit = max(1, config.memory_mib * 1024**2 // 8192)
         self.track_computations = 0
+        self.retained_triples = set() if trace else None
+        self.thumbnail_fallback_joins = 0
 
     def _points(self, image):
         grid = self.config.grid_size
@@ -68,10 +70,10 @@ class MotionScorer:
             delta = moved - points
         result = (points, delta, valid, errors)
         self.pairs[key] = result
-        self.pair_bytes += sum(value.nbytes for value in result)
+        self.pair_bytes += 1024 + sum(value.nbytes for value in result)
         while self.pair_bytes > self.cache_limit and self.pairs:
             _, removed = self.pairs.popitem(last=False)
-            self.pair_bytes -= sum(value.nbytes for value in removed)
+            self.pair_bytes -= 1024 + sum(value.nbytes for value in removed)
         return result
 
     def score(self, a, b, c):
@@ -101,7 +103,12 @@ class MotionScorer:
             grid = self.config.grid_size
             coords = points[valid]
             cells = np.minimum(grid - 1, (coords[:, 1] * grid / height).astype(int)) * grid + np.minimum(grid - 1, (coords[:, 0] * grid / width).astype(int))
-            regional = np.array([np.median(scores[cells == cell]) for cell in np.unique(cells)])
+            regional = []
+            for cell in np.unique(cells):
+                cell_scores = np.sort(scores[cells == cell])
+                # Retain a minority moving object inside a mostly stationary cell.
+                regional.append(cell_scores[:max(1, len(cell_scores) // 4)].mean())
+            regional = np.asarray(regional)
             regional.sort()
             local_smooth = 0.5 * regional.mean() + 0.5 * regional[:max(1, len(regional) // 4)].mean()
             smoothness = float(0.5 * global_smooth + 0.5 * local_smooth)

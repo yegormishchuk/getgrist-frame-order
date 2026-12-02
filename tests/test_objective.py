@@ -50,3 +50,13 @@ class ObjectiveTests(unittest.TestCase):
         from frame_order.search import canonical
         self.assertEqual(canonical((0, 1, 2)), canonical((2, 1, 0)))
         self.assertNotEqual(canonical((0, 2, 1)), canonical((0, 1, 2)))
+
+    def test_thumbnail_fallback_joins_are_observable(self):
+        from frame_order.search import join_fragments
+        class NoMotion(FakeScorer):
+            thumbnail_fallback_joins = 0
+            def score(self,a,b,c):
+                return MotionEvidence(0.5,0,0)
+        scorer = NoMotion()
+        join_fragments(((0,),(1,),(2,)), scorer, FakeStore(), Budget(10))
+        self.assertEqual(scorer.thumbnail_fallback_joins, 2)

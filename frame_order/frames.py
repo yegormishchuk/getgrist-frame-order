@@ -1,5 +1,6 @@
 from collections import OrderedDict
 import heapq
+import struct
 from pathlib import Path
 
 import cv2
@@ -27,26 +28,35 @@ def resize(image, dimension):
 
 
 class FrameStore:
-    def __init__(self, directory, config):
+    def __init__(self, directory, config, budget=None):
         self.directory = Path(directory)
         self.names = sorted(path.name for path in self.directory.iterdir() if path.is_file() and path.suffix.lower() == '.png')
         if any('\n' in name or '\r' in name for name in self.names):
             raise ValueError('Frame filenames must fit on one output line')
         self.config = config
+        self.budget = budget
         self.cache = OrderedDict()
         self.cache_bytes = 0
-        self.cache_limit = config.memory_mib * 1024**2 // 4
-        self.thumbnails = []
+        self.cache_limit = config.memory_mib * 1024**2 // 8
+        self.thumbnails = OrderedDict()
+        self.thumbnail_bytes = 0
+        self.thumbnail_limit = config.memory_mib * 1024**2 // 16
         shape = None
         for index in range(len(self.names)):
-            source = decode(self.directory / self.names[index])
-            if shape is not None and shape != source.shape[:2]:
+            with (self.directory / self.names[index]).open('rb') as source:
+                header = source.read(24)
+            if len(header) != 24 or header[:8] != b'\x89PNG\r\n\x1a\n' or header[12:16] != b'IHDR':
+                raise ValueError(f'Invalid PNG header: {self.names[index]}')
+            width, height = struct.unpack('>II', header[16:24])
+            if not width or not height:
+                raise ValueError(f'Invalid PNG dimensions: {self.names[index]}')
+            if shape is not None and shape != (height, width):
                 raise ValueError('All frames must have the same dimensions')
-            shape = source.shape[:2]
-            self.thumbnails.append(resize(source, config.thumbnail_dimension))
-            self._remember(index, cv2.cvtColor(resize(source, config.max_dimension), cv2.COLOR_BGR2GRAY))
+            shape = (height, width)
 
     def _remember(self, index, image):
+        if index in self.cache:
+            self.cache_bytes -= self.cache.pop(index).nbytes
         self.cache[index] = image
         self.cache_bytes += image.nbytes
         while self.cache_bytes > self.cache_limit and self.cache:
@@ -57,19 +67,40 @@ class FrameStore:
         if index in self.cache:
             self.cache.move_to_end(index)
             return self.cache[index]
+        return self._load(index)
+
+    def _load(self, index):
         source = decode(self.directory / self.names[index])
         image = cv2.cvtColor(resize(source, self.config.max_dimension), cv2.COLOR_BGR2GRAY)
         self._remember(index, image)
+        thumbnail = resize(source, self.config.thumbnail_dimension)
+        if index in self.thumbnails:
+            self.thumbnail_bytes -= self.thumbnails.pop(index).nbytes
+        self.thumbnails[index] = thumbnail
+        self.thumbnail_bytes += thumbnail.nbytes
+        while self.thumbnail_bytes > self.thumbnail_limit and len(self.thumbnails) > 1:
+            _, removed = self.thumbnails.popitem(last=False)
+            self.thumbnail_bytes -= removed.nbytes
         return image
 
     def thumbnail(self, index):
+        if index not in self.thumbnails:
+            self._load(index)
+        self.thumbnails.move_to_end(index)
         return self.thumbnails[index]
 
     def distance(self, a, b):
-        return float(np.mean(np.abs(self.thumbnails[a].astype(np.float32) - self.thumbnails[b]))) / 255
+        return float(np.mean(np.abs(self.thumbnail(a).astype(np.float32) - self.thumbnail(b)))) / 255
 
     def nearest(self, index, unused, k):
-        return sorted((item for item in unused if item != index), key=lambda item: (self.distance(index, item), item))[:k]
+        ranked = []
+        for item in sorted(unused):
+            if self.budget is not None and not self.budget.can_work(self.config.reserve_seconds):
+                break
+            if item != index:
+                ranked.append((self.distance(index, item), item))
+        ranked.sort()
+        return [item for _, item in ranked[:k]]
 
 
 def thumbnail_order(store, budget):
@@ -78,7 +109,7 @@ def thumbnail_order(store, budget):
     owner = list(range(count))
     edges = []
     # Limit edge storage as well as image and motion caches on large inputs.
-    edge_limit = store.config.memory_mib * 1024**2 // 256
+    edge_limit = store.config.memory_mib * 1024**2 // 2048
     for a in range(count):
         for b in range(a + 1, count):
             if not budget.can_work(store.config.reserve_seconds) or len(edges) >= edge_limit:

@@ -11,8 +11,8 @@ class Config:
     cpu_threads: int = 1
     max_dimension: int = 320
     thumbnail_dimension: int = 32
-    neighbors: int = 8
-    beam_width: int = 8
+    neighbors: int = 4
+    beam_width: int = 4
     seed_count: int = 8
     exhaustive_threshold: int = 12
     max_features: int = 160
@@ -31,7 +31,7 @@ def load_config(path=None, overrides=None):
     values = asdict(Config())
     source = Path(path) if path else Path(__file__).resolve().parents[1] / 'config.json'
     if source.exists():
-        values.update(json.loads(source.read_text(encoding='utf-8')))
+        values.update(json.loads(source.read_text(encoding='utf-8-sig')))
     elif path:
         raise ValueError(f'Configuration file does not exist: {source}')
     values.update({key: value for key, value in (overrides or {}).items() if value is not None})
@@ -41,7 +41,7 @@ def load_config(path=None, overrides=None):
             raise ValueError(f'{key} must be a finite number')
         if isinstance(getattr(Config(), key), int) and not isinstance(value, int):
             raise ValueError(f'{key} must be an integer')
-        if value < 0 or (key not in {'time_limit', 'reserve_seconds', 'refinement_passes', 'lk_levels', 'displacement_weight', 'reliable_confidence'} and value == 0):
+        if value < 0 or (key not in {'time_limit', 'reserve_seconds', 'refinement_passes', 'lk_levels', 'displacement_weight', 'reliable_confidence', 'exhaustive_threshold'} and value == 0):
             raise ValueError(f'Invalid {key}: {value}')
     if config.reliable_confidence > 1:
         raise ValueError('reliable_confidence must be at most 1')
