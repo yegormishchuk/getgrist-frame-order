@@ -34,13 +34,24 @@ def main():
         store = FrameStore(Path(args.directory), config)
         result = thumbnail_order(store, budget)
         diagnostics = {'frames': len(result)}
-        # Motion integration is added with the search stage.
+        if len(result) >= 3 and budget.can_work(config.reserve_seconds):
+            from frame_order.motion import MotionScorer
+            from frame_order.search import reconstruct, refine
+            scorer = MotionScorer(store, config, budget)
+            diagnostics['thumbnail_order'] = [store.names[index] for index in result]
+            result = reconstruct(store, scorer, config, budget, result)
+            diagnostics['search_order'] = [store.names[index] for index in result]
+            result = refine(result, scorer, store, config, budget)
+            diagnostics['track_computations'] = scorer.track_computations
         if len(result) != len(store.names) or len(set(result)) != len(result):
             raise RuntimeError('Ordering is not a complete permutation')
         diagnostics['elapsed_seconds'] = monotonic() - started
+        if sys.platform != 'win32':
+            import resource
+            diagnostics['peak_rss_mib'] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 if sys.platform != 'darwin' else 1024**2)
         if args.diagnostics:
             Path(args.diagnostics).write_text(json.dumps(diagnostics, indent=2), encoding='utf-8')
-        print(json.dumps(diagnostics), file=sys.stderr)
+        print(json.dumps({key:value for key,value in diagnostics.items() if not key.endswith('_order')}), file=sys.stderr)
         if result:
             sys.stdout.write('\n'.join(store.names[index] for index in result) + '\n')
         return 0
