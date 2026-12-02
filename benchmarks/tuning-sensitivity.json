@@ -1,0 +1,122 @@
+{
+    "confidence_030":  {
+                           "configuration":  {
+                                                 "time_limit":  10.0,
+                                                 "memory_mib":  1024,
+                                                 "cpu_threads":  1,
+                                                 "max_dimension":  320,
+                                                 "thumbnail_dimension":  32,
+                                                 "neighbors":  4,
+                                                 "beam_width":  4,
+                                                 "seed_count":  8,
+                                                 "exhaustive_threshold":  12,
+                                                 "max_features":  160,
+                                                 "grid_size":  4,
+                                                 "lk_window":  21,
+                                                 "lk_levels":  3,
+                                                 "backtrack_error":  1.5,
+                                                 "smoothness_scale":  0.015,
+                                                 "reliable_confidence":  0.3,
+                                                 "displacement_weight":  0.02,
+                                                 "refinement_passes":  2,
+                                                 "reserve_seconds":  2.0
+                                             },
+                           "platform":  "Windows-11-10.0.26300-SP0",
+                           "cases":  [
+                                         {
+                                             "source":  "synthetic-17-bounce",
+                                             "kind":  "bounce",
+                                             "frames":  30,
+                                             "adjacency_recovery":  0.1724137931034483,
+                                             "wall_seconds":  7.655999999959022
+                                         },
+                                         {
+                                             "source":  "synthetic-17-cut",
+                                             "kind":  "cut",
+                                             "frames":  30,
+                                             "adjacency_recovery":  1.0,
+                                             "wall_seconds":  5.265999999945052
+                                         }
+                                     ]
+                       },
+    "default":  {
+                    "configuration":  {
+                                          "time_limit":  10.0,
+                                          "memory_mib":  1024,
+                                          "cpu_threads":  1,
+                                          "max_dimension":  320,
+                                          "thumbnail_dimension":  32,
+                                          "neighbors":  4,
+                                          "beam_width":  4,
+                                          "seed_count":  8,
+                                          "exhaustive_threshold":  12,
+                                          "max_features":  160,
+                                          "grid_size":  4,
+                                          "lk_window":  21,
+                                          "lk_levels":  3,
+                                          "backtrack_error":  1.5,
+                                          "smoothness_scale":  0.015,
+                                          "reliable_confidence":  0.15,
+                                          "displacement_weight":  0.02,
+                                          "refinement_passes":  2,
+                                          "reserve_seconds":  2.0
+                                      },
+                    "platform":  "Windows-11-10.0.26300-SP0",
+                    "cases":  [
+                                  {
+                                      "source":  "synthetic-17-bounce",
+                                      "kind":  "bounce",
+                                      "frames":  30,
+                                      "adjacency_recovery":  0.1724137931034483,
+                                      "wall_seconds":  7.952999999979511
+                                  },
+                                  {
+                                      "source":  "synthetic-17-cut",
+                                      "kind":  "cut",
+                                      "frames":  30,
+                                      "adjacency_recovery":  1.0,
+                                      "wall_seconds":  5.64000000001397
+                                  }
+                              ]
+                },
+    "scale_0003":  {
+                       "configuration":  {
+                                             "time_limit":  10.0,
+                                             "memory_mib":  1024,
+                                             "cpu_threads":  1,
+                                             "max_dimension":  320,
+                                             "thumbnail_dimension":  32,
+                                             "neighbors":  4,
+                                             "beam_width":  4,
+                                             "seed_count":  8,
+                                             "exhaustive_threshold":  12,
+                                             "max_features":  160,
+                                             "grid_size":  4,
+                                             "lk_window":  21,
+                                             "lk_levels":  3,
+                                             "backtrack_error":  1.5,
+                                             "smoothness_scale":  0.003,
+                                             "reliable_confidence":  0.15,
+                                             "displacement_weight":  0.02,
+                                             "refinement_passes":  2,
+                                             "reserve_seconds":  2.0
+                                         },
+                       "platform":  "Windows-11-10.0.26300-SP0",
+                       "cases":  [
+                                     {
+                                         "source":  "synthetic-17-bounce",
+                                         "kind":  "bounce",
+                                         "frames":  30,
+                                         "adjacency_recovery":  0.034482758620689655,
+                                         "wall_seconds":  7.828000000095926
+                                     },
+                                     {
+                                         "source":  "synthetic-17-cut",
+                                         "kind":  "cut",
+                                         "frames":  30,
+                                         "adjacency_recovery":  1.0,
+                                         "wall_seconds":  5.51500000001397
+                                     }
+                                 ]
+                   }
+}
