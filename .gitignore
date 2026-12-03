@@ -2,3 +2,7 @@
 __pycache__/
 .execution/
 benchmarks/data/
+/.agents/
+/AGENTS.md
+/docs/agents/
+/skills-lock.json
